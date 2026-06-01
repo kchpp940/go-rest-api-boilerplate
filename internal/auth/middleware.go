@@ -1,11 +1,10 @@
 package auth
 
 import (
+	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-
-	apiErrors "github.com/vahiiiid/go-rest-api-boilerplate/internal/errors"
 )
 
 const (
@@ -22,14 +21,18 @@ func AuthMiddleware(authService Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader(AuthorizationHeader)
 		if authHeader == "" {
-			_ = c.Error(apiErrors.Unauthorized("authorization header required"))
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"error": "authorization header required",
+			})
 			c.Abort()
 			return
 		}
 
 		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || parts[0] != "Bearer" {
-			_ = c.Error(apiErrors.Unauthorized("invalid authorization header format"))
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"error": "invalid authorization header format",
+			})
 			c.Abort()
 			return
 		}
@@ -38,7 +41,9 @@ func AuthMiddleware(authService Service) gin.HandlerFunc {
 
 		claims, err := authService.ValidateToken(tokenString)
 		if err != nil {
-			_ = c.Error(apiErrors.Unauthorized("invalid or expired token"))
+			c.JSON(http.StatusUnauthorized, gin.H{
+				"error": "invalid or expired token",
+			})
 			c.Abort()
 			return
 		}

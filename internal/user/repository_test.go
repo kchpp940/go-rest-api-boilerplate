@@ -474,7 +474,10 @@ func TestRepository_ListAllUsers(t *testing.T) {
 		filters := UserFilterParams{Sort: "invalid_field", Order: "asc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.Error(t, err)
-		assert.Equal(t, "invalid sort field", err.Error())
+		var ve *FilterValidationError
+		assert.ErrorAs(t, err, &ve)
+		assert.Equal(t, "sort", ve.Field())
+		assert.Equal(t, "invalid_field", ve.InvalidValue())
 		assert.Nil(t, users)
 		assert.Equal(t, int64(0), total)
 	})
@@ -483,7 +486,10 @@ func TestRepository_ListAllUsers(t *testing.T) {
 		filters := UserFilterParams{Sort: "email", Order: "invalid"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.Error(t, err)
-		assert.Equal(t, "invalid sort order", err.Error())
+		var ve *FilterValidationError
+		assert.ErrorAs(t, err, &ve)
+		assert.Equal(t, "order", ve.Field())
+		assert.Equal(t, "invalid", ve.InvalidValue())
 		assert.Nil(t, users)
 		assert.Equal(t, int64(0), total)
 	})
@@ -675,7 +681,10 @@ func TestRepository_ListAllUsers_InvalidSortField(t *testing.T) {
 
 	_, _, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid sort field")
+	var ve *FilterValidationError
+	assert.ErrorAs(t, err, &ve)
+	assert.Equal(t, "sort", ve.Field())
+	assert.Equal(t, "invalid_field", ve.InvalidValue())
 }
 
 func TestRepository_ListAllUsers_InvalidSortOrder(t *testing.T) {
@@ -689,7 +698,10 @@ func TestRepository_ListAllUsers_InvalidSortOrder(t *testing.T) {
 
 	_, _, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid sort order")
+	var ve *FilterValidationError
+	assert.ErrorAs(t, err, &ve)
+	assert.Equal(t, "order", ve.Field())
+	assert.Equal(t, "invalid_order", ve.InvalidValue())
 }
 
 func TestRepository_FindRoleByName_Error(t *testing.T) {

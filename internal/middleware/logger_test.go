@@ -10,8 +10,6 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
-
-	"github.com/vahiiiid/go-rest-api-boilerplate/internal/requestid"
 )
 
 func init() {
@@ -110,10 +108,10 @@ func TestLoggerRequestID(t *testing.T) {
 	}
 
 	router := gin.New()
-	router.Use(requestid.Handler())
 	router.Use(Logger(config))
 	router.GET("/test", func(c *gin.Context) {
-		requestID, exists := c.Get(requestid.ContextKey)
+		// Verify request ID is set in context
+		requestID, exists := c.Get("request_id")
 		if !exists {
 			t.Error("Expected request_id to be set in context")
 		}
@@ -129,7 +127,7 @@ func TestLoggerRequestID(t *testing.T) {
 	router.ServeHTTP(w, req)
 
 	// Verify X-Request-ID header is set in response
-	requestID := w.Header().Get(requestid.HeaderKey)
+	requestID := w.Header().Get("X-Request-ID")
 	if requestID == "" {
 		t.Error("Expected X-Request-ID header to be set in response")
 	}
@@ -154,15 +152,15 @@ func TestLoggerWithProvidedRequestID(t *testing.T) {
 	}
 
 	router := gin.New()
-	router.Use(requestid.Handler())
 	router.Use(Logger(config))
 	router.GET("/test", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
+	// Make request with X-Request-ID header
 	providedID := "test-request-id-123"
 	req := httptest.NewRequest("GET", "/test", nil)
-	req.Header.Set(requestid.HeaderKey, providedID)
+	req.Header.Set("X-Request-ID", providedID)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 
@@ -421,44 +419,5 @@ func TestNewLoggerConfig(t *testing.T) {
 				t.Errorf("Expected status 200, got %d", w.Code)
 			}
 		})
-	}
-}
-
-func TestLogger_RequestIDFallback(t *testing.T) {
-	var buf bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{
-		Level: slog.LevelInfo,
-	}))
-
-	config := &LoggerConfig{
-		SkipPaths: []string{},
-		Logger:    logger,
-	}
-
-	router := gin.New()
-	router.Use(Logger(config))
-	router.GET("/test", func(c *gin.Context) {
-		requestID, exists := c.Get(requestid.ContextKey)
-		if !exists {
-			t.Error("Expected request_id to be set in context by Logger fallback")
-		}
-		if requestID == "" {
-			t.Error("Expected request_id to be non-empty")
-		}
-		c.JSON(http.StatusOK, gin.H{"ok": true})
-	})
-
-	req := httptest.NewRequest("GET", "/test", nil)
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-
-	headerRequestID := w.Header().Get(requestid.HeaderKey)
-	if headerRequestID == "" {
-		t.Error("Expected X-Request-ID header to be set by Logger fallback")
-	}
-
-	logOutput := buf.String()
-	if !strings.Contains(logOutput, headerRequestID) {
-		t.Error("Expected log to contain fallback request ID")
 	}
 }

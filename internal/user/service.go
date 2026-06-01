@@ -10,14 +10,9 @@ import (
 )
 
 var (
-	// ErrUserNotFound is returned when user is not found
-	ErrUserNotFound = errors.New("user not found")
-	// ErrEmailExists is returned when email already exists
-	ErrEmailExists = errors.New("email already exists")
-	// ErrInvalidCredentials is returned when credentials are invalid
-	ErrInvalidCredentials = errors.New("invalid credentials")
-	// ErrInvalidRole is returned when role is invalid
-	ErrInvalidRole = errors.New("invalid role")
+	ErrUserNotFound        = errors.New("user not found")
+	ErrEmailExists         = errors.New("email already exists")
+	ErrInvalidCredentials  = errors.New("invalid credentials")
 )
 
 // Service defines user service interface
@@ -165,7 +160,6 @@ func (s *service) DeleteUser(ctx context.Context, id uint) error {
 
 // ListUsers retrieves paginated list of users with filtering
 func (s *service) ListUsers(ctx context.Context, filters UserFilterParams, page, perPage int) ([]User, int64, error) {
-	// Validate pagination parameters
 	if page < 1 {
 		return nil, 0, fmt.Errorf("page must be >= 1")
 	}
@@ -176,8 +170,8 @@ func (s *service) ListUsers(ctx context.Context, filters UserFilterParams, page,
 		return nil, 0, fmt.Errorf("perPage must be <= 100")
 	}
 
-	if filters.Role != "" && filters.Role != RoleUser && filters.Role != RoleAdmin {
-		return nil, 0, ErrInvalidRole
+	if err := ValidateUserFilters(filters); err != nil {
+		return nil, 0, err
 	}
 
 	users, total, err := s.repo.ListAllUsers(ctx, filters, page, perPage)

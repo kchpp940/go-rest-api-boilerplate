@@ -129,15 +129,8 @@ func (r *repository) ListAllUsers(ctx context.Context, filters UserFilterParams,
 
 	offset := (page - 1) * perPage
 
-	// Defense-in-depth: Validate sort parameters at repository layer
-	validSorts := map[string]bool{
-		"name": true, "email": true, "created_at": true, "updated_at": true,
-	}
-	if !validSorts[filters.Sort] {
-		return nil, 0, errors.New("invalid sort field")
-	}
-	if filters.Order != "asc" && filters.Order != "desc" {
-		return nil, 0, errors.New("invalid sort order")
+	if err := ValidateUserFilters(filters); err != nil {
+		return nil, 0, err
 	}
 
 	// Use type-safe GORM clause to prevent SQL injection

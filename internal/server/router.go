@@ -12,7 +12,6 @@ import (
 	"github.com/vahiiiid/go-rest-api-boilerplate/internal/errors"
 	"github.com/vahiiiid/go-rest-api-boilerplate/internal/health"
 	"github.com/vahiiiid/go-rest-api-boilerplate/internal/middleware"
-	"github.com/vahiiiid/go-rest-api-boilerplate/internal/requestid"
 	"github.com/vahiiiid/go-rest-api-boilerplate/internal/user"
 )
 
@@ -31,7 +30,6 @@ func SetupRouter(userHandler *user.Handler, authService auth.Service, cfg *confi
 		cfg.Logging.GetLogLevel(),
 		skipPaths,
 	)
-	router.Use(requestid.Handler())
 	router.Use(middleware.Logger(loggerConfig))
 	router.Use(errors.ErrorHandler())
 	router.Use(gin.Recovery())

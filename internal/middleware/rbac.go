@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"net/http"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/vahiiiid/go-rest-api-boilerplate/internal/contextutil"
@@ -11,7 +13,7 @@ import (
 func RequireRole(role string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !contextutil.HasRole(c, role) {
-			_ = c.Error(errors.Forbidden("insufficient permissions"))
+			c.JSON(http.StatusForbidden, errors.Forbidden("insufficient permissions"))
 			c.Abort()
 			return
 		}
