@@ -48,7 +48,7 @@ func (m *MockService) DeleteUser(ctx context.Context, id uint) error {
 	return args.Error(0)
 }
 
-func (m *MockService) ListUsers(ctx context.Context, filters UserFilterParams, page, perPage int) ([]User, int64, error) {
+func (m *MockService) ListUsers(ctx context.Context, filters ValidatedUserFilter, page, perPage int) ([]User, int64, error) {
 	args := m.Called(ctx, filters, page, perPage)
 	if args.Get(0) == nil {
 		return nil, args.Get(1).(int64), args.Error(2)
@@ -97,7 +97,7 @@ func (m *MockRepository) Delete(ctx context.Context, id uint) error {
 	return args.Error(0)
 }
 
-func (m *MockRepository) ListAllUsers(ctx context.Context, filters UserFilterParams, page, perPage int) ([]User, int64, error) {
+func (m *MockRepository) ListAllUsers(ctx context.Context, filters ValidatedUserFilter, page, perPage int) ([]User, int64, error) {
 	args := m.Called(ctx, filters, page, perPage)
 	if args.Get(0) == nil {
 		return nil, args.Get(1).(int64), args.Error(2)

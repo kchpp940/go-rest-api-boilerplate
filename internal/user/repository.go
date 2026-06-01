@@ -19,7 +19,7 @@ type Repository interface {
 	FindByID(ctx context.Context, id uint) (*User, error)
 	Update(ctx context.Context, user *User) error
 	Delete(ctx context.Context, id uint) error
-	ListAllUsers(ctx context.Context, filters UserFilterParams, page, perPage int) ([]User, int64, error)
+	ListAllUsers(ctx context.Context, filters ValidatedUserFilter, page, perPage int) ([]User, int64, error)
 	AssignRole(ctx context.Context, userID uint, roleName string) error
 	RemoveRole(ctx context.Context, userID uint, roleName string) error
 	FindRoleByName(ctx context.Context, name string) (*Role, error)
@@ -101,13 +101,7 @@ func (r *repository) Delete(ctx context.Context, id uint) error {
 	return nil
 }
 
-// ListAllUsers retrieves paginated list of users with filters
-func (r *repository) ListAllUsers(ctx context.Context, filters UserFilterParams, page, perPage int) ([]User, int64, error) {
-	var users []User
-	var total int64
-
-	query := r.getDB(ctx).WithContext(ctx).Model(&User{}).Preload("Roles")
-
+func applyUserFilters(query *gorm.DB, filters ValidatedUserFilter) *gorm.DB {
 	if filters.Role != "" {
 		query = query.Joins("JOIN user_roles ON user_roles.user_id = users.id").
 			Joins("JOIN roles ON roles.id = user_roles.role_id").
@@ -115,39 +109,54 @@ func (r *repository) ListAllUsers(ctx context.Context, filters UserFilterParams,
 	}
 
 	if filters.Search != "" {
-		// WHY: Escape SQL LIKE wildcards to prevent incorrect matches
 		escapedSearch := strings.ReplaceAll(filters.Search, "%", "\\%")
 		escapedSearch = strings.ReplaceAll(escapedSearch, "_", "\\_")
 		searchPattern := "%" + escapedSearch + "%"
 		query = query.Where("users.name LIKE ? OR users.email LIKE ?", searchPattern, searchPattern)
 	}
 
-	// WHY: Count distinct user IDs when using JOINs to avoid inflated totals
-	if err := query.Distinct("users.id").Count(&total).Error; err != nil {
+	if filters.CreatedFrom != nil {
+		query = query.Where("users.created_at >= ?", filters.CreatedFrom)
+	}
+	if filters.CreatedTo != nil {
+		query = query.Where("users.created_at <= ?", filters.CreatedTo)
+	}
+
+	if filters.UpdatedFrom != nil {
+		query = query.Where("users.updated_at >= ?", filters.UpdatedFrom)
+	}
+	if filters.UpdatedTo != nil {
+		query = query.Where("users.updated_at <= ?", filters.UpdatedTo)
+	}
+
+	return query
+}
+
+func (r *repository) ListAllUsers(ctx context.Context, filters ValidatedUserFilter, page, perPage int) ([]User, int64, error) {
+	var users []User
+	var total int64
+
+	baseQuery := r.getDB(ctx).WithContext(ctx).Model(&User{})
+	filteredQuery := applyUserFilters(baseQuery, filters)
+
+	if err := filteredQuery.Session(&gorm.Session{}).Distinct("users.id").Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
 	offset := (page - 1) * perPage
 
-	// Defense-in-depth: Validate sort parameters at repository layer
-	validSorts := map[string]bool{
-		"name": true, "email": true, "created_at": true, "updated_at": true,
-	}
-	if !validSorts[filters.Sort] {
-		return nil, 0, errors.New("invalid sort field")
-	}
-	if filters.Order != "asc" && filters.Order != "desc" {
-		return nil, 0, errors.New("invalid sort order")
-	}
-
-	// Use type-safe GORM clause to prevent SQL injection
 	orderColumn := clause.OrderByColumn{
 		Column: clause.Column{Table: "users", Name: filters.Sort},
 		Desc:   filters.Order == "desc",
 	}
 
-	// WHY: Use Distinct with explicit columns to avoid duplicate users with JOINs
-	if err := query.Distinct("users.*").Order(orderColumn).Limit(perPage).Offset(offset).Find(&users).Error; err != nil {
+	if err := filteredQuery.Session(&gorm.Session{}).
+		Preload("Roles").
+		Distinct("users.*").
+		Order(orderColumn).
+		Limit(perPage).
+		Offset(offset).
+		Find(&users).Error; err != nil {
 		return nil, 0, err
 	}
 

@@ -32,12 +32,6 @@ func (d *DatabaseChecker) Check(ctx context.Context) CheckResult {
 	}
 
 	if err := sqlDB.PingContext(ctx); err != nil {
-		if ctx.Err() != nil {
-			return CheckResult{
-				Status:  CheckFail,
-				Message: fmt.Sprintf("Database check timed out: %s", ctx.Err()),
-			}
-		}
 		return CheckResult{
 			Status:  CheckFail,
 			Message: "Database connection failed",
@@ -46,12 +40,6 @@ func (d *DatabaseChecker) Check(ctx context.Context) CheckResult {
 
 	var result int
 	if err := d.db.WithContext(ctx).Raw("SELECT 1").Scan(&result).Error; err != nil {
-		if ctx.Err() != nil {
-			return CheckResult{
-				Status:  CheckFail,
-				Message: fmt.Sprintf("Database query timed out: %s", ctx.Err()),
-			}
-		}
 		return CheckResult{
 			Status:  CheckFail,
 			Message: "Database query failed",

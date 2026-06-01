@@ -376,9 +376,13 @@ func (h *Handler) GetMe(c *gin.Context) {
 // @Param page query int false "Page number" default(1)
 // @Param per_page query int false "Items per page (max 100)" default(20)
 // @Param role query string false "Filter by role (user or admin)"
-// @Param search query string false "Search by name or email"
+// @Param search query string false "Search by name or email keyword"
 // @Param sort query string false "Sort by field (created_at, updated_at, name, email)" default(created_at)
 // @Param order query string false "Sort order (asc or desc)" default(desc)
+// @Param created_from query string false "Filter by creation date from (YYYY-MM-DD or RFC3339)"
+// @Param created_to query string false "Filter by creation date to (YYYY-MM-DD or RFC3339)"
+// @Param updated_from query string false "Filter by update date from (YYYY-MM-DD or RFC3339)"
+// @Param updated_to query string false "Filter by update date to (YYYY-MM-DD or RFC3339)"
 // @Success 200 {object} errors.Response{success=bool,data=UserListResponse} "Success response with paginated user list"
 // @Failure 400 {object} errors.Response{success=bool,error=errors.ErrorInfo} "Invalid parameters"
 // @Failure 403 {object} errors.Response{success=bool,error=errors.ErrorInfo} "Admin access required"
@@ -388,12 +392,14 @@ func (h *Handler) ListUsers(c *gin.Context) {
 	pagination := middleware.ParsePaginationParams(c)
 	filters := ParseUserFilters(c)
 
-	users, total, err := h.userService.ListUsers(c.Request.Context(), filters, pagination.Page, pagination.PerPage)
+	validatedFilters, err := filters.Validate()
 	if err != nil {
-		if errors.Is(err, ErrInvalidRole) {
-			_ = c.Error(apiErrors.BadRequest("Invalid role filter"))
-			return
-		}
+		_ = c.Error(apiErrors.BadRequest(err.Error()))
+		return
+	}
+
+	users, total, err := h.userService.ListUsers(c.Request.Context(), *validatedFilters, pagination.Page, pagination.PerPage)
+	if err != nil {
 		_ = c.Error(apiErrors.InternalServerError(err))
 		return
 	}

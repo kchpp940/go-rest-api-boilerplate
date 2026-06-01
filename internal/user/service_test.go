@@ -420,7 +420,7 @@ func TestVerifyPassword(t *testing.T) {
 func TestService_ListUsers(t *testing.T) {
 	tests := []struct {
 		name          string
-		filters       UserFilterParams
+		filters       ValidatedUserFilter
 		page          int
 		perPage       int
 		setupMocks    func(*MockRepository)
@@ -429,13 +429,8 @@ func TestService_ListUsers(t *testing.T) {
 		expectedErr   error
 	}{
 		{
-			name: "successful list with defaults",
-			filters: UserFilterParams{
-				Role:   "",
-				Search: "",
-				Sort:   "created_at",
-				Order:  "desc",
-			},
+			name:    "successful list with defaults",
+			filters: ValidatedUserFilter{Sort: "created_at", Order: "desc"},
 			page:    1,
 			perPage: 20,
 			setupMocks: func(m *MockRepository) {
@@ -443,7 +438,7 @@ func TestService_ListUsers(t *testing.T) {
 					{ID: 1, Name: "User 1", Email: "user1@example.com"},
 					{ID: 2, Name: "User 2", Email: "user2@example.com"},
 				}
-				m.On("ListAllUsers", mock.Anything, UserFilterParams{Sort: "created_at", Order: "desc"}, 1, 20).
+				m.On("ListAllUsers", mock.Anything, ValidatedUserFilter{Sort: "created_at", Order: "desc"}, 1, 20).
 					Return(users, int64(2), nil)
 			},
 			expectedUsers: []User{
@@ -454,19 +449,15 @@ func TestService_ListUsers(t *testing.T) {
 			expectedErr:   nil,
 		},
 		{
-			name: "filter by admin role",
-			filters: UserFilterParams{
-				Role:  RoleAdmin,
-				Sort:  "created_at",
-				Order: "desc",
-			},
+			name:    "filter by admin role",
+			filters: ValidatedUserFilter{Role: RoleAdmin, Sort: "created_at", Order: "desc"},
 			page:    1,
 			perPage: 20,
 			setupMocks: func(m *MockRepository) {
 				users := []User{
 					{ID: 1, Name: "Admin User", Email: "admin@example.com", Roles: []Role{{Name: RoleAdmin}}},
 				}
-				m.On("ListAllUsers", mock.Anything, UserFilterParams{Role: RoleAdmin, Sort: "created_at", Order: "desc"}, 1, 20).
+				m.On("ListAllUsers", mock.Anything, ValidatedUserFilter{Role: RoleAdmin, Sort: "created_at", Order: "desc"}, 1, 20).
 					Return(users, int64(1), nil)
 			},
 			expectedUsers: []User{
@@ -476,19 +467,15 @@ func TestService_ListUsers(t *testing.T) {
 			expectedErr:   nil,
 		},
 		{
-			name: "search by name",
-			filters: UserFilterParams{
-				Search: "john",
-				Sort:   "created_at",
-				Order:  "desc",
-			},
+			name:    "search by name",
+			filters: ValidatedUserFilter{Search: "john", Sort: "created_at", Order: "desc"},
 			page:    1,
 			perPage: 20,
 			setupMocks: func(m *MockRepository) {
 				users := []User{
 					{ID: 1, Name: "John Doe", Email: "john@example.com"},
 				}
-				m.On("ListAllUsers", mock.Anything, UserFilterParams{Search: "john", Sort: "created_at", Order: "desc"}, 1, 20).
+				m.On("ListAllUsers", mock.Anything, ValidatedUserFilter{Search: "john", Sort: "created_at", Order: "desc"}, 1, 20).
 					Return(users, int64(1), nil)
 			},
 			expectedUsers: []User{
@@ -498,29 +485,12 @@ func TestService_ListUsers(t *testing.T) {
 			expectedErr:   nil,
 		},
 		{
-			name: "invalid role returns error",
-			filters: UserFilterParams{
-				Role:  "invalid_role",
-				Sort:  "created_at",
-				Order: "desc",
-			},
-			page:          1,
-			perPage:       20,
-			setupMocks:    func(m *MockRepository) {},
-			expectedUsers: nil,
-			expectedTotal: 0,
-			expectedErr:   ErrInvalidRole,
-		},
-		{
-			name: "repository error",
-			filters: UserFilterParams{
-				Sort:  "created_at",
-				Order: "desc",
-			},
+			name:    "repository error",
+			filters: ValidatedUserFilter{Sort: "created_at", Order: "desc"},
 			page:    1,
 			perPage: 20,
 			setupMocks: func(m *MockRepository) {
-				m.On("ListAllUsers", mock.Anything, UserFilterParams{Sort: "created_at", Order: "desc"}, 1, 20).
+				m.On("ListAllUsers", mock.Anything, ValidatedUserFilter{Sort: "created_at", Order: "desc"}, 1, 20).
 					Return(nil, int64(0), errors.New("database error"))
 			},
 			expectedUsers: nil,
@@ -528,15 +498,12 @@ func TestService_ListUsers(t *testing.T) {
 			expectedErr:   errors.New("database error"),
 		},
 		{
-			name: "empty result set",
-			filters: UserFilterParams{
-				Sort:  "created_at",
-				Order: "desc",
-			},
+			name:    "empty result set",
+			filters: ValidatedUserFilter{Sort: "created_at", Order: "desc"},
 			page:    1,
 			perPage: 20,
 			setupMocks: func(m *MockRepository) {
-				m.On("ListAllUsers", mock.Anything, UserFilterParams{Sort: "created_at", Order: "desc"}, 1, 20).
+				m.On("ListAllUsers", mock.Anything, ValidatedUserFilter{Sort: "created_at", Order: "desc"}, 1, 20).
 					Return([]User{}, int64(0), nil)
 			},
 			expectedUsers: []User{},
@@ -555,9 +522,6 @@ func TestService_ListUsers(t *testing.T) {
 
 			if tt.expectedErr != nil {
 				assert.Error(t, err)
-				if tt.expectedErr == ErrInvalidRole {
-					assert.Equal(t, ErrInvalidRole, err)
-				}
 			} else {
 				assert.NoError(t, err)
 				assert.Equal(t, tt.expectedUsers, users)
@@ -733,28 +697,28 @@ func TestService_RegisterUser_ErrorPaths(t *testing.T) {
 func TestService_ListUsers_PaginationErrors(t *testing.T) {
 	tests := []struct {
 		name        string
-		filters     UserFilterParams
+		filters     ValidatedUserFilter
 		page        int
 		perPage     int
 		expectedErr string
 	}{
 		{
 			name:        "page less than 1",
-			filters:     UserFilterParams{Sort: "created_at", Order: "desc"},
+			filters:     ValidatedUserFilter{Sort: "created_at", Order: "desc"},
 			page:        0,
 			perPage:     20,
 			expectedErr: "page must be >= 1",
 		},
 		{
 			name:        "perPage less than 1",
-			filters:     UserFilterParams{Sort: "created_at", Order: "desc"},
+			filters:     ValidatedUserFilter{Sort: "created_at", Order: "desc"},
 			page:        1,
 			perPage:     0,
 			expectedErr: "perPage must be >= 1",
 		},
 		{
 			name:        "perPage greater than 100",
-			filters:     UserFilterParams{Sort: "created_at", Order: "desc"},
+			filters:     ValidatedUserFilter{Sort: "created_at", Order: "desc"},
 			page:        1,
 			perPage:     101,
 			expectedErr: "perPage must be <= 100",
@@ -780,7 +744,7 @@ func TestService_ListUsers_PaginationErrors(t *testing.T) {
 
 func TestService_ListUsers_RepositoryError(t *testing.T) {
 	mockRepo := &MockRepository{}
-	filters := UserFilterParams{Sort: "created_at", Order: "desc"}
+	filters := ValidatedUserFilter{Sort: "created_at", Order: "desc"}
 	mockRepo.On("ListAllUsers", mock.Anything, filters, 1, 20).Return(nil, int64(0), errors.New("database error"))
 
 	service := NewService(mockRepo)

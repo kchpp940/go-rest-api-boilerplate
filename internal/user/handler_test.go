@@ -7,7 +7,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -1068,7 +1070,7 @@ func TestHandler_ListUsers(t *testing.T) {
 					{ID: 1, Name: "User 1", Email: "user1@example.com"},
 					{ID: 2, Name: "User 2", Email: "user2@example.com"},
 				}
-				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f UserFilterParams) bool {
+				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f ValidatedUserFilter) bool {
 					return f.Sort == "created_at" && f.Order == "desc"
 				}), 1, 20).Return(users, int64(2), nil)
 			},
@@ -1089,8 +1091,8 @@ func TestHandler_ListUsers(t *testing.T) {
 				users := []User{
 					{ID: 1, Name: "Admin User", Email: "admin@example.com"},
 				}
-				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f UserFilterParams) bool {
-					return f.Role == "admin"
+				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f ValidatedUserFilter) bool {
+					return f.Role == "admin" && f.Sort == "created_at" && f.Order == "desc"
 				}), 1, 10).Return(users, int64(1), nil)
 			},
 			expectedStatus: http.StatusOK,
@@ -1109,8 +1111,8 @@ func TestHandler_ListUsers(t *testing.T) {
 				users := []User{
 					{ID: 1, Name: "John Doe", Email: "john@example.com"},
 				}
-				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f UserFilterParams) bool {
-					return f.Search == "john"
+				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f ValidatedUserFilter) bool {
+					return f.Search == "john" && f.Sort == "created_at" && f.Order == "desc"
 				}), 1, 20).Return(users, int64(1), nil)
 			},
 			expectedStatus: http.StatusOK,
@@ -1124,7 +1126,7 @@ func TestHandler_ListUsers(t *testing.T) {
 			name:        "empty result set",
 			queryParams: "",
 			setupMocks: func(ms *MockService) {
-				ms.On("ListUsers", mock.Anything, mock.Anything, 1, 20).Return([]User{}, int64(0), nil)
+				ms.On("ListUsers", mock.Anything, mock.AnythingOfType("user.ValidatedUserFilter"), 1, 20).Return([]User{}, int64(0), nil)
 			},
 			expectedStatus: http.StatusOK,
 			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
@@ -1139,20 +1141,185 @@ func TestHandler_ListUsers(t *testing.T) {
 			name:        "service error",
 			queryParams: "",
 			setupMocks: func(ms *MockService) {
-				ms.On("ListUsers", mock.Anything, mock.Anything, 1, 20).Return(nil, int64(0), errors.New("database error"))
+				ms.On("ListUsers", mock.Anything, mock.AnythingOfType("user.ValidatedUserFilter"), 1, 20).Return(nil, int64(0), errors.New("database error"))
 			},
 			expectedStatus: http.StatusInternalServerError,
 			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
 			},
 		},
 		{
-			name:        "invalid role filter",
-			queryParams: "",
-			setupMocks: func(ms *MockService) {
-				ms.On("ListUsers", mock.Anything, mock.Anything, 1, 20).Return(nil, int64(0), ErrInvalidRole)
-			},
+			name:           "invalid role filter",
+			queryParams:    "?role=superadmin",
+			setupMocks:     func(ms *MockService) {},
 			expectedStatus: http.StatusBadRequest,
 			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, false, response["success"])
+				errorInfo, ok := response["error"].(map[string]interface{})
+				assert.True(t, ok, "error should be a map")
+				assert.Contains(t, errorInfo["message"], "invalid role")
+			},
+		},
+		{
+			name:           "created_from after created_to returns 400",
+			queryParams:    "?created_from=2024-12-31&created_to=2024-01-01",
+			setupMocks:     func(ms *MockService) {},
+			expectedStatus: http.StatusBadRequest,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, false, response["success"])
+				errorInfo, ok := response["error"].(map[string]interface{})
+				assert.True(t, ok, "error should be a map")
+				assert.Contains(t, errorInfo["message"], "created_from must be before or equal to created_to")
+			},
+		},
+		{
+			name:        "list with date range filters",
+			queryParams: "?created_from=2024-01-01&created_to=2024-12-31",
+			setupMocks: func(ms *MockService) {
+				users := []User{
+					{ID: 1, Name: "User 1", Email: "user1@example.com"},
+				}
+				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f ValidatedUserFilter) bool {
+					return f.CreatedFrom != nil && f.CreatedTo != nil
+				}), 1, 20).Return(users, int64(1), nil)
+			},
+			expectedStatus: http.StatusOK,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.True(t, response["success"].(bool))
+				data := response["data"].(map[string]interface{})
+				assert.Equal(t, float64(1), data["total"])
+			},
+		},
+		{
+			name:           "invalid sort field returns 400",
+			queryParams:    "?sort=invalid",
+			setupMocks:     func(ms *MockService) {},
+			expectedStatus: http.StatusBadRequest,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, false, response["success"])
+				errorInfo, ok := response["error"].(map[string]interface{})
+				assert.True(t, ok, "error should be a map")
+				assert.Contains(t, errorInfo["message"], "invalid sort field")
+			},
+		},
+		{
+			name:           "invalid order returns 400",
+			queryParams:    "?order=invalid",
+			setupMocks:     func(ms *MockService) {},
+			expectedStatus: http.StatusBadRequest,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, false, response["success"])
+				errorInfo, ok := response["error"].(map[string]interface{})
+				assert.True(t, ok, "error should be a map")
+				assert.Contains(t, errorInfo["message"], "invalid order")
+			},
+		},
+		{
+			name:           "invalid created_from format returns 400",
+			queryParams:    "?created_from=not-a-date",
+			setupMocks:     func(ms *MockService) {},
+			expectedStatus: http.StatusBadRequest,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, false, response["success"])
+				errorInfo, ok := response["error"].(map[string]interface{})
+				assert.True(t, ok, "error should be a map")
+				assert.Contains(t, errorInfo["message"], "invalid created_from format")
+			},
+		},
+		{
+			name:           "search exceeds 100 characters returns 400",
+			queryParams:    "?search=" + strings.Repeat("a", 101),
+			setupMocks:     func(ms *MockService) {},
+			expectedStatus: http.StatusBadRequest,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, false, response["success"])
+				errorInfo, ok := response["error"].(map[string]interface{})
+				assert.True(t, ok, "error should be a map")
+				assert.Contains(t, errorInfo["message"], "search must not exceed 100 characters")
+			},
+		},
+		{
+			name:        "created_to RFC3339 keeps exact time",
+			queryParams: "?created_to=2025-06-15T14:30:00Z",
+			setupMocks: func(ms *MockService) {
+				users := []User{}
+				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f ValidatedUserFilter) bool {
+					expected := time.Date(2025, 6, 15, 14, 30, 0, 0, time.UTC)
+					return f.CreatedTo != nil && f.CreatedTo.Equal(expected)
+				}), 1, 20).Return(users, int64(0), nil)
+			},
+			expectedStatus: http.StatusOK,
+			checkResponse:  func(t *testing.T, w *httptest.ResponseRecorder) {},
+		},
+		{
+			name:           "updated_from after updated_to returns 400",
+			queryParams:    "?updated_from=2025-12-31&updated_to=2025-01-01",
+			setupMocks:     func(ms *MockService) {},
+			expectedStatus: http.StatusBadRequest,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, false, response["success"])
+				errorInfo, ok := response["error"].(map[string]interface{})
+				assert.True(t, ok, "error should be a map")
+				assert.Contains(t, errorInfo["message"], "updated_from must be before or equal to updated_to")
+			},
+		},
+		{
+			name:           "invalid updated_from format returns 400",
+			queryParams:    "?updated_from=not-a-date",
+			setupMocks:     func(ms *MockService) {},
+			expectedStatus: http.StatusBadRequest,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.Equal(t, false, response["success"])
+				errorInfo, ok := response["error"].(map[string]interface{})
+				assert.True(t, ok, "error should be a map")
+				assert.Contains(t, errorInfo["message"], "invalid updated_from format")
+			},
+		},
+		{
+			name:        "list with updated_at range filters",
+			queryParams: "?updated_from=2025-01-01&updated_to=2025-12-31",
+			setupMocks: func(ms *MockService) {
+				users := []User{
+					{ID: 1, Name: "User 1", Email: "user1@example.com"},
+				}
+				ms.On("ListUsers", mock.Anything, mock.MatchedBy(func(f ValidatedUserFilter) bool {
+					return f.UpdatedFrom != nil && f.UpdatedTo != nil
+				}), 1, 20).Return(users, int64(1), nil)
+			},
+			expectedStatus: http.StatusOK,
+			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.True(t, response["success"].(bool))
+				data := response["data"].(map[string]interface{})
+				assert.Equal(t, float64(1), data["total"])
 			},
 		},
 	}

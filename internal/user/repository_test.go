@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"time"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -392,7 +394,7 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("list all users with defaults", func(t *testing.T) {
-		filters := UserFilterParams{Sort: "created_at", Order: "desc"}
+		filters := ValidatedUserFilter{Sort: "created_at", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Len(t, users, 3)
@@ -400,7 +402,7 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("filter by admin role", func(t *testing.T) {
-		filters := UserFilterParams{Role: RoleAdmin, Sort: "created_at", Order: "desc"}
+		filters := ValidatedUserFilter{Role: RoleAdmin, Sort: "created_at", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Len(t, users, 1)
@@ -409,7 +411,7 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("filter by user role", func(t *testing.T) {
-		filters := UserFilterParams{Role: RoleUser, Sort: "created_at", Order: "desc"}
+		filters := ValidatedUserFilter{Role: RoleUser, Sort: "created_at", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Len(t, users, 1)
@@ -418,7 +420,7 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("search by name", func(t *testing.T) {
-		filters := UserFilterParams{Search: "alice", Sort: "created_at", Order: "desc"}
+		filters := ValidatedUserFilter{Search: "alice", Sort: "created_at", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Len(t, users, 1)
@@ -427,7 +429,7 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("search by email", func(t *testing.T) {
-		filters := UserFilterParams{Search: "bob@", Sort: "created_at", Order: "desc"}
+		filters := ValidatedUserFilter{Search: "bob@", Sort: "created_at", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Len(t, users, 1)
@@ -436,7 +438,7 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("pagination - page 1", func(t *testing.T) {
-		filters := UserFilterParams{Sort: "created_at", Order: "asc"}
+		filters := ValidatedUserFilter{Sort: "created_at", Order: "asc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 2)
 		assert.NoError(t, err)
 		assert.Len(t, users, 2)
@@ -444,7 +446,7 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("pagination - page 2", func(t *testing.T) {
-		filters := UserFilterParams{Sort: "created_at", Order: "asc"}
+		filters := ValidatedUserFilter{Sort: "created_at", Order: "asc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 2, 2)
 		assert.NoError(t, err)
 		assert.Len(t, users, 1)
@@ -452,7 +454,7 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("sort by email asc", func(t *testing.T) {
-		filters := UserFilterParams{Sort: "email", Order: "asc"}
+		filters := ValidatedUserFilter{Sort: "email", Order: "asc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 10)
 		assert.NoError(t, err)
 		assert.Len(t, users, 3)
@@ -463,33 +465,15 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("no results for nonexistent search", func(t *testing.T) {
-		filters := UserFilterParams{Search: "nonexistent", Sort: "created_at", Order: "desc"}
+		filters := ValidatedUserFilter{Search: "nonexistent", Sort: "created_at", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Empty(t, users)
 		assert.Equal(t, int64(0), total)
 	})
 
-	t.Run("invalid sort field", func(t *testing.T) {
-		filters := UserFilterParams{Sort: "invalid_field", Order: "asc"}
-		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
-		assert.Error(t, err)
-		assert.Equal(t, "invalid sort field", err.Error())
-		assert.Nil(t, users)
-		assert.Equal(t, int64(0), total)
-	})
-
-	t.Run("invalid sort order", func(t *testing.T) {
-		filters := UserFilterParams{Sort: "email", Order: "invalid"}
-		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
-		assert.Error(t, err)
-		assert.Equal(t, "invalid sort order", err.Error())
-		assert.Nil(t, users)
-		assert.Equal(t, int64(0), total)
-	})
-
 	t.Run("sort by name desc", func(t *testing.T) {
-		filters := UserFilterParams{Sort: "name", Order: "desc"}
+		filters := ValidatedUserFilter{Sort: "name", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 10)
 		assert.NoError(t, err)
 		assert.Len(t, users, 3)
@@ -498,8 +482,82 @@ func TestRepository_ListAllUsers(t *testing.T) {
 	})
 
 	t.Run("sort by updated_at asc", func(t *testing.T) {
-		filters := UserFilterParams{Sort: "updated_at", Order: "asc"}
+		filters := ValidatedUserFilter{Sort: "updated_at", Order: "asc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 10)
+		assert.NoError(t, err)
+		assert.Len(t, users, 3)
+		assert.Equal(t, int64(3), total)
+	})
+
+	t.Run("filter by created_from", func(t *testing.T) {
+		pastTime := time.Now().Add(-24 * time.Hour)
+		filters := ValidatedUserFilter{CreatedFrom: &pastTime, Sort: "created_at", Order: "asc"}
+		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
+		assert.NoError(t, err)
+		assert.Len(t, users, 3)
+		assert.Equal(t, int64(3), total)
+	})
+
+	t.Run("filter by created_to", func(t *testing.T) {
+		futureTime := time.Now().Add(24 * time.Hour)
+		filters := ValidatedUserFilter{CreatedTo: &futureTime, Sort: "created_at", Order: "asc"}
+		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
+		assert.NoError(t, err)
+		assert.Len(t, users, 3)
+		assert.Equal(t, int64(3), total)
+	})
+
+	t.Run("filter by created_from and created_to range", func(t *testing.T) {
+		pastTime := time.Now().Add(-24 * time.Hour)
+		futureTime := time.Now().Add(24 * time.Hour)
+		filters := ValidatedUserFilter{CreatedFrom: &pastTime, CreatedTo: &futureTime, Sort: "created_at", Order: "asc"}
+		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
+		assert.NoError(t, err)
+		assert.Len(t, users, 3)
+		assert.Equal(t, int64(3), total)
+	})
+
+	t.Run("filter by created_from with no results", func(t *testing.T) {
+		futureTime := time.Now().Add(24 * time.Hour)
+		filters := ValidatedUserFilter{CreatedFrom: &futureTime, Sort: "created_at", Order: "desc"}
+		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
+		assert.NoError(t, err)
+		assert.Empty(t, users)
+		assert.Equal(t, int64(0), total)
+	})
+
+	t.Run("filter by updated_from", func(t *testing.T) {
+		pastTime := time.Now().Add(-24 * time.Hour)
+		filters := ValidatedUserFilter{UpdatedFrom: &pastTime, Sort: "created_at", Order: "desc"}
+		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
+		assert.NoError(t, err)
+		assert.Len(t, users, 3)
+		assert.Equal(t, int64(3), total)
+	})
+
+	t.Run("filter by updated_to", func(t *testing.T) {
+		futureTime := time.Now().Add(24 * time.Hour)
+		filters := ValidatedUserFilter{UpdatedTo: &futureTime, Sort: "created_at", Order: "desc"}
+		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
+		assert.NoError(t, err)
+		assert.Len(t, users, 3)
+		assert.Equal(t, int64(3), total)
+	})
+
+	t.Run("filter by updated_from with no results", func(t *testing.T) {
+		futureTime := time.Now().Add(24 * time.Hour)
+		filters := ValidatedUserFilter{UpdatedFrom: &futureTime, Sort: "created_at", Order: "desc"}
+		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
+		assert.NoError(t, err)
+		assert.Empty(t, users)
+		assert.Equal(t, int64(0), total)
+	})
+
+	t.Run("filter by updated_from and updated_to range", func(t *testing.T) {
+		pastTime := time.Now().Add(-24 * time.Hour)
+		futureTime := time.Now().Add(24 * time.Hour)
+		filters := ValidatedUserFilter{UpdatedFrom: &pastTime, UpdatedTo: &futureTime, Sort: "created_at", Order: "desc"}
+		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Len(t, users, 3)
 		assert.Equal(t, int64(3), total)
@@ -603,7 +661,7 @@ func TestRepository_ListAllUsers_ErrorCases(t *testing.T) {
 	require.NoError(t, err)
 
 	t.Run("search with empty string", func(t *testing.T) {
-		filters := UserFilterParams{Search: "", Sort: "created_at", Order: "desc"}
+		filters := ValidatedUserFilter{Search: "", Sort: "created_at", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Len(t, users, 1)
@@ -611,7 +669,7 @@ func TestRepository_ListAllUsers_ErrorCases(t *testing.T) {
 	})
 
 	t.Run("role filter with empty string", func(t *testing.T) {
-		filters := UserFilterParams{Role: "", Sort: "created_at", Order: "desc"}
+		filters := ValidatedUserFilter{Role: "", Sort: "created_at", Order: "desc"}
 		users, total, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
 		assert.NoError(t, err)
 		assert.Len(t, users, 1)
@@ -662,34 +720,6 @@ func TestRepository_RemoveRole_RoleNotFound(t *testing.T) {
 	err = repo.RemoveRole(context.Background(), user.ID, "nonexistent")
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "role not found")
-}
-
-func TestRepository_ListAllUsers_InvalidSortField(t *testing.T) {
-	db := setupTestDB(t)
-	repo := NewRepository(db)
-
-	filters := UserFilterParams{
-		Sort:  "invalid_field",
-		Order: "asc",
-	}
-
-	_, _, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid sort field")
-}
-
-func TestRepository_ListAllUsers_InvalidSortOrder(t *testing.T) {
-	db := setupTestDB(t)
-	repo := NewRepository(db)
-
-	filters := UserFilterParams{
-		Sort:  "name",
-		Order: "invalid_order",
-	}
-
-	_, _, err := repo.ListAllUsers(context.Background(), filters, 1, 20)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid sort order")
 }
 
 func TestRepository_FindRoleByName_Error(t *testing.T) {

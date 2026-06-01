@@ -27,7 +27,7 @@ type Service interface {
 	GetUserByID(ctx context.Context, id uint) (*User, error)
 	UpdateUser(ctx context.Context, id uint, req UpdateUserRequest) (*User, error)
 	DeleteUser(ctx context.Context, id uint) error
-	ListUsers(ctx context.Context, filters UserFilterParams, page, perPage int) ([]User, int64, error)
+	ListUsers(ctx context.Context, filters ValidatedUserFilter, page, perPage int) ([]User, int64, error)
 	PromoteToAdmin(ctx context.Context, userID uint) error
 }
 
@@ -164,8 +164,7 @@ func (s *service) DeleteUser(ctx context.Context, id uint) error {
 }
 
 // ListUsers retrieves paginated list of users with filtering
-func (s *service) ListUsers(ctx context.Context, filters UserFilterParams, page, perPage int) ([]User, int64, error) {
-	// Validate pagination parameters
+func (s *service) ListUsers(ctx context.Context, filters ValidatedUserFilter, page, perPage int) ([]User, int64, error) {
 	if page < 1 {
 		return nil, 0, fmt.Errorf("page must be >= 1")
 	}
@@ -174,10 +173,6 @@ func (s *service) ListUsers(ctx context.Context, filters UserFilterParams, page,
 	}
 	if perPage > 100 {
 		return nil, 0, fmt.Errorf("perPage must be <= 100")
-	}
-
-	if filters.Role != "" && filters.Role != RoleUser && filters.Role != RoleAdmin {
-		return nil, 0, ErrInvalidRole
 	}
 
 	users, total, err := s.repo.ListAllUsers(ctx, filters, page, perPage)

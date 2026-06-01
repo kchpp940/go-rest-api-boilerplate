@@ -52,7 +52,7 @@ func (m *MockService) DeleteUser(ctx context.Context, id uint) error {
 	return args.Error(0)
 }
 
-func (m *MockService) ListUsers(ctx context.Context, filters user.UserFilterParams, page, perPage int) ([]user.User, int64, error) {
+func (m *MockService) ListUsers(ctx context.Context, filters user.ValidatedUserFilter, page, perPage int) ([]user.User, int64, error) {
 	args := m.Called(ctx, filters, page, perPage)
 	if args.Get(0) == nil {
 		return nil, args.Get(1).(int64), args.Error(2)
