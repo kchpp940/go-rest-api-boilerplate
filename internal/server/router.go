@@ -44,7 +44,7 @@ func SetupRouter(userHandler *user.Handler, authService auth.Service, cfg *confi
 		dbChecker := health.NewDatabaseChecker(db)
 		checkers = append(checkers, dbChecker)
 	}
-	healthService := health.NewService(checkers, cfg.App.Version, cfg.App.Environment)
+	healthService := health.NewService(checkers, cfg.App.Version, cfg.App.Environment, cfg.Health.TimeoutDuration())
 	healthHandler := health.NewHandler(healthService)
 
 	router.GET("/health", healthHandler.Health)

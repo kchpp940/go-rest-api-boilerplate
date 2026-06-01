@@ -78,6 +78,13 @@ type HealthConfig struct {
 	DatabaseCheckEnabled bool `mapstructure:"database_check_enabled" yaml:"database_check_enabled"`
 }
 
+func (h HealthConfig) TimeoutDuration() time.Duration {
+	if h.Timeout <= 0 {
+		return 5 * time.Second
+	}
+	return time.Duration(h.Timeout) * time.Second
+}
+
 // LoadConfig loads configuration using Viper. If configPath is non-empty it
 // will be used as the exact config file path, otherwise Viper searches common locations.
 func LoadConfig(configPath string) (*Config, error) {

@@ -22,7 +22,7 @@ func (m *mockChecker) Check(ctx context.Context) CheckResult {
 }
 
 func TestService_GetHealth(t *testing.T) {
-	svc := NewService([]Checker{}, "1.0.0", "test")
+	svc := NewService([]Checker{}, "1.0.0", "test", 5*time.Second)
 
 	response := svc.GetHealth(context.Background())
 
@@ -33,7 +33,7 @@ func TestService_GetHealth(t *testing.T) {
 }
 
 func TestService_GetLiveness(t *testing.T) {
-	svc := NewService([]Checker{}, "1.0.0", "test")
+	svc := NewService([]Checker{}, "1.0.0", "test", 5*time.Second)
 
 	response := svc.GetLiveness(context.Background())
 
@@ -80,7 +80,7 @@ func TestService_GetReadiness(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := NewService(tt.checkers, "1.0.0", "test")
+			svc := NewService(tt.checkers, "1.0.0", "test", 5*time.Second)
 
 			response := svc.GetReadiness(context.Background())
 
@@ -88,6 +88,21 @@ func TestService_GetReadiness(t *testing.T) {
 			assert.Len(t, response.Checks, len(tt.checkers))
 		})
 	}
+}
+
+func TestService_GetReadiness_ContextTimeout(t *testing.T) {
+	slowChecker := &mockChecker{name: "db", result: CheckResult{Status: CheckFail, Message: "Database check timed out: context deadline exceeded"}}
+	svc := NewService([]Checker{slowChecker}, "1.0.0", "test", 1*time.Nanosecond)
+
+	response := svc.GetReadiness(context.Background())
+
+	assert.Equal(t, StatusUnhealthy, response.Status)
+}
+
+func TestService_NewService_DefaultTimeout(t *testing.T) {
+	svc := NewService([]Checker{}, "1.0.0", "test", 0)
+	s := svc.(*service)
+	assert.Equal(t, 5*time.Second, s.timeout)
 }
 
 func TestService_FormatUptime(t *testing.T) {

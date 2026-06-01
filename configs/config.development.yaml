@@ -34,3 +34,7 @@ server:
 
 logging:
   level: "debug"
+
+health:
+  timeout: 5                        # Readiness check timeout (seconds)
+  database_check_enabled: true      # Database must be reachable for readiness

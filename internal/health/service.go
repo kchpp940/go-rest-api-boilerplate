@@ -17,14 +17,19 @@ type service struct {
 	startTime   time.Time
 	version     string
 	environment string
+	timeout     time.Duration
 }
 
-func NewService(checkers []Checker, version, environment string) Service {
+func NewService(checkers []Checker, version, environment string, timeout time.Duration) Service {
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
 	return &service{
 		checkers:    checkers,
 		startTime:   time.Now(),
 		version:     version,
 		environment: environment,
+		timeout:     timeout,
 	}
 }
 
@@ -54,8 +59,11 @@ func (s *service) GetReadiness(ctx context.Context) HealthResponse {
 	checks := make(map[string]CheckResult)
 	overallStatus := StatusHealthy
 
+	checkCtx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+
 	for _, checker := range s.checkers {
-		result := checker.Check(ctx)
+		result := checker.Check(checkCtx)
 		checks[checker.Name()] = result
 
 		if result.Status == CheckFail {
