@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,9 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+
+	apiErrors "github.com/vahiiiid/go-rest-api-boilerplate/internal/errors"
+	"github.com/vahiiiid/go-rest-api-boilerplate/internal/requestid"
 )
 
 // MockAuthService is a mock implementation of Service interface
@@ -64,6 +68,8 @@ func (m *MockAuthService) RevokeAllUserTokens(ctx context.Context, userID uint) 
 func setupTestRouter(authService Service) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
+	r.Use(requestid.Handler())
+	r.Use(apiErrors.ErrorHandler())
 
 	protected := r.Group("/api")
 	protected.Use(AuthMiddleware(authService))
@@ -76,11 +82,14 @@ func setupTestRouter(authService Service) *gin.Engine {
 
 func TestAuthMiddleware(t *testing.T) {
 	tests := []struct {
-		name           string
-		authHeader     string
-		setupMock      func(*MockAuthService)
-		expectedStatus int
-		expectedBody   string
+		name             string
+		authHeader       string
+		setupMock        func(*MockAuthService)
+		expectedStatus   int
+		expectSuccess    bool
+		expectedErrCode  string
+		expectedErrMsg   string
+		expectedDataBody string
 	}{
 		{
 			name:       "successful authentication",
@@ -93,36 +102,45 @@ func TestAuthMiddleware(t *testing.T) {
 				}
 				m.On("ValidateToken", "valid-token").Return(claims, nil)
 			},
-			expectedStatus: http.StatusOK,
-			expectedBody:   `{"message":"success"}`,
+			expectedStatus:   http.StatusOK,
+			expectSuccess:    true,
+			expectedDataBody: `{"message":"success"}`,
 		},
 		{
-			name:           "missing authorization header",
-			authHeader:     "",
-			setupMock:      func(m *MockAuthService) {},
-			expectedStatus: http.StatusUnauthorized,
-			expectedBody:   `{"error":"authorization header required"}`,
+			name:            "missing authorization header",
+			authHeader:      "",
+			setupMock:       func(m *MockAuthService) {},
+			expectedStatus:  http.StatusUnauthorized,
+			expectSuccess:   false,
+			expectedErrCode: apiErrors.CodeUnauthorized,
+			expectedErrMsg:  "authorization header required",
 		},
 		{
-			name:           "invalid authorization header format - no Bearer",
-			authHeader:     "invalid-token",
-			setupMock:      func(m *MockAuthService) {},
-			expectedStatus: http.StatusUnauthorized,
-			expectedBody:   `{"error":"invalid authorization header format"}`,
+			name:            "invalid authorization header format - no Bearer",
+			authHeader:      "invalid-token",
+			setupMock:       func(m *MockAuthService) {},
+			expectedStatus:  http.StatusUnauthorized,
+			expectSuccess:   false,
+			expectedErrCode: apiErrors.CodeUnauthorized,
+			expectedErrMsg:  "invalid authorization header format",
 		},
 		{
-			name:           "invalid authorization header format - wrong scheme",
-			authHeader:     "Basic dGVzdDp0ZXN0",
-			setupMock:      func(m *MockAuthService) {},
-			expectedStatus: http.StatusUnauthorized,
-			expectedBody:   `{"error":"invalid authorization header format"}`,
+			name:            "invalid authorization header format - wrong scheme",
+			authHeader:      "Basic dGVzdDp0ZXN0",
+			setupMock:       func(m *MockAuthService) {},
+			expectedStatus:  http.StatusUnauthorized,
+			expectSuccess:   false,
+			expectedErrCode: apiErrors.CodeUnauthorized,
+			expectedErrMsg:  "invalid authorization header format",
 		},
 		{
-			name:           "invalid authorization header format - no token",
-			authHeader:     "Bearer",
-			setupMock:      func(m *MockAuthService) {},
-			expectedStatus: http.StatusUnauthorized,
-			expectedBody:   `{"error":"invalid authorization header format"}`,
+			name:            "invalid authorization header format - no token",
+			authHeader:      "Bearer",
+			setupMock:       func(m *MockAuthService) {},
+			expectedStatus:  http.StatusUnauthorized,
+			expectSuccess:   false,
+			expectedErrCode: apiErrors.CodeUnauthorized,
+			expectedErrMsg:  "invalid authorization header format",
 		},
 		{
 			name:       "invalid token",
@@ -130,8 +148,10 @@ func TestAuthMiddleware(t *testing.T) {
 			setupMock: func(m *MockAuthService) {
 				m.On("ValidateToken", "invalid-token").Return(nil, ErrInvalidToken)
 			},
-			expectedStatus: http.StatusUnauthorized,
-			expectedBody:   `{"error":"invalid or expired token"}`,
+			expectedStatus:  http.StatusUnauthorized,
+			expectSuccess:   false,
+			expectedErrCode: apiErrors.CodeUnauthorized,
+			expectedErrMsg:  "invalid or expired token",
 		},
 		{
 			name:       "expired token",
@@ -139,8 +159,10 @@ func TestAuthMiddleware(t *testing.T) {
 			setupMock: func(m *MockAuthService) {
 				m.On("ValidateToken", "expired-token").Return(nil, ErrExpiredToken)
 			},
-			expectedStatus: http.StatusUnauthorized,
-			expectedBody:   `{"error":"invalid or expired token"}`,
+			expectedStatus:  http.StatusUnauthorized,
+			expectSuccess:   false,
+			expectedErrCode: apiErrors.CodeUnauthorized,
+			expectedErrMsg:  "invalid or expired token",
 		},
 		{
 			name:       "service error",
@@ -148,8 +170,10 @@ func TestAuthMiddleware(t *testing.T) {
 			setupMock: func(m *MockAuthService) {
 				m.On("ValidateToken", "error-token").Return(nil, errors.New("service error"))
 			},
-			expectedStatus: http.StatusUnauthorized,
-			expectedBody:   `{"error":"invalid or expired token"}`,
+			expectedStatus:  http.StatusUnauthorized,
+			expectSuccess:   false,
+			expectedErrCode: apiErrors.CodeUnauthorized,
+			expectedErrMsg:  "invalid or expired token",
 		},
 	}
 
@@ -169,7 +193,22 @@ func TestAuthMiddleware(t *testing.T) {
 			router.ServeHTTP(w, req)
 
 			assert.Equal(t, tt.expectedStatus, w.Code)
-			assert.JSONEq(t, tt.expectedBody, w.Body.String())
+
+			if tt.expectSuccess {
+				assert.JSONEq(t, tt.expectedDataBody, w.Body.String())
+			} else {
+				var response map[string]interface{}
+				err := json.Unmarshal(w.Body.Bytes(), &response)
+				assert.NoError(t, err)
+				assert.False(t, response["success"].(bool))
+				errorInfo := response["error"].(map[string]interface{})
+				assert.Equal(t, tt.expectedErrCode, errorInfo["code"].(string))
+				assert.Equal(t, tt.expectedErrMsg, errorInfo["message"].(string))
+				assert.Equal(t, "/api/protected", errorInfo["path"].(string))
+				assert.Contains(t, errorInfo, "timestamp")
+				assert.Contains(t, errorInfo, "request_id")
+				assert.NotEmpty(t, errorInfo["request_id"].(string))
+			}
 
 			mockService.AssertExpectations(t)
 		})

@@ -7,6 +7,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+
+	"github.com/vahiiiid/go-rest-api-boilerplate/internal/requestid"
 )
 
 // LoggerConfig defines the configuration for the logger middleware
@@ -61,20 +63,18 @@ func Logger(config *LoggerConfig) gin.HandlerFunc {
 	}
 
 	return func(c *gin.Context) {
-		// Start timer
 		start := time.Now()
 		path := c.Request.URL.Path
 		raw := c.Request.URL.RawQuery
 
-		// Generate request ID if not present
-		requestID := c.GetHeader("X-Request-ID")
-		if requestID == "" {
-			requestID = uuid.New().String()
+		requestID, _ := c.Get(requestid.ContextKey)
+		requestIDStr, _ := requestID.(string)
+		if requestIDStr == "" {
+			requestIDStr = uuid.New().String()
+			c.Set(requestid.ContextKey, requestIDStr)
+			c.Writer.Header().Set(requestid.HeaderKey, requestIDStr)
 		}
-		c.Set("request_id", requestID)
-		c.Writer.Header().Set("X-Request-ID", requestID)
 
-		// Process request
 		c.Next()
 
 		// Skip logging for specified paths
@@ -103,7 +103,7 @@ func Logger(config *LoggerConfig) gin.HandlerFunc {
 
 		// Log structured data
 		logger.Log(c.Request.Context(), level, "HTTP Request",
-			slog.String("request_id", requestID),
+			slog.String("request_id", requestIDStr),
 			slog.String("method", c.Request.Method),
 			slog.String("path", path),
 			slog.Int("status", statusCode),
@@ -118,7 +118,7 @@ func Logger(config *LoggerConfig) gin.HandlerFunc {
 		if len(c.Errors) > 0 {
 			for _, e := range c.Errors {
 				logger.Error("Request error",
-					slog.String("request_id", requestID),
+					slog.String("request_id", requestIDStr),
 					slog.String("error", e.Error()),
 				)
 			}

@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/vahiiiid/go-rest-api-boilerplate/internal/requestid"
 )
 
 // ErrorHandler returns a Gin middleware that handles errors added to the context via c.Error().
@@ -15,7 +17,7 @@ func ErrorHandler() gin.HandlerFunc {
 
 		if len(c.Errors) > 0 {
 			err := c.Errors.Last()
-			requestID, _ := c.Get("request_id")
+			requestID, _ := c.Get(requestid.ContextKey)
 			reqID, _ := requestID.(string)
 
 			if rateLimitErr, ok := err.Err.(*RateLimitError); ok {
