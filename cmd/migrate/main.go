@@ -34,13 +34,6 @@ func main() {
 		os.Exit(1)
 	}
 
-	slog.Info("Resolved paths", "migrations_dir", cfg.Migrations.Directory)
-
-	if err := config.EnsureMigrationsDir(cfg); err != nil {
-		slog.Error("Migrations directory check failed", "err", err)
-		os.Exit(1)
-	}
-
 	timeout := time.Duration(cfg.Migrations.Timeout) * time.Second
 	lockTimeout := time.Duration(cfg.Migrations.LockTimeout) * time.Second
 

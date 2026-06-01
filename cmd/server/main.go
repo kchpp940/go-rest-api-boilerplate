@@ -150,10 +150,6 @@ func run() error {
 }
 
 func checkMigrationStatus(database *gorm.DB, cfg *config.MigrationsConfig) error {
-	if err := config.EnsureMigrationsDir(&config.Config{Migrations: *cfg}); err != nil {
-		return err
-	}
-
 	sqlDB, err := database.DB()
 	if err != nil {
 		return fmt.Errorf("failed to get sql.DB: %w", err)
@@ -165,7 +161,7 @@ func checkMigrationStatus(database *gorm.DB, cfg *config.MigrationsConfig) error
 		LockTimeout:   time.Duration(cfg.LockTimeout) * time.Second,
 	})
 	if err != nil {
-		return fmt.Errorf("failed to create migrator (directory: %s): %w", cfg.Directory, err)
+		return fmt.Errorf("failed to create migrator: %w", err)
 	}
 
 	version, dirty, err := migrator.Version()
@@ -177,6 +173,6 @@ func checkMigrationStatus(database *gorm.DB, cfg *config.MigrationsConfig) error
 		return fmt.Errorf("database in dirty state at version %d", version)
 	}
 
-	slog.Info("Database schema", "version", version, "migrations_dir", cfg.Directory)
+	slog.Info("Database schema", "version", version)
 	return nil
 }

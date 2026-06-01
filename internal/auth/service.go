@@ -265,33 +265,12 @@ func (s *service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 		return nil, errors.New("refresh token repository not initialized")
 	}
 
-	tokenHash := HashToken(refreshToken)
-
-	storedToken, err := s.refreshTokenRepo.FindByTokenHash(ctx, tokenHash)
+	rotateResult, err := s.refreshTokenRepo.RotateRefreshToken(ctx, HashToken(refreshToken), time.Now().Add(s.refreshTokenTTL))
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, ErrInvalidToken
+		if errors.Is(err, ErrInvalidToken) || errors.Is(err, ErrExpiredToken) || errors.Is(err, ErrTokenRevoked) || errors.Is(err, ErrTokenReuse) {
+			return nil, err
 		}
-		return nil, fmt.Errorf("failed to find refresh token: %w", err)
-	}
-
-	if storedToken.RevokedAt != nil {
-		return nil, ErrTokenRevoked
-	}
-
-	if time.Now().After(storedToken.ExpiresAt) {
-		return nil, ErrExpiredToken
-	}
-
-	if storedToken.UsedAt != nil {
-		if err := s.refreshTokenRepo.RevokeTokenFamily(ctx, storedToken.TokenFamily); err != nil {
-			return nil, fmt.Errorf("failed to revoke token family: %w", err)
-		}
-		return nil, ErrTokenReuse
-	}
-
-	if err := s.refreshTokenRepo.MarkAsUsed(ctx, storedToken.ID); err != nil {
-		return nil, fmt.Errorf("failed to mark token as used: %w", err)
+		return nil, fmt.Errorf("failed to rotate refresh token: %w", err)
 	}
 
 	type userModel struct {
@@ -300,38 +279,21 @@ func (s *service) RefreshAccessToken(ctx context.Context, refreshToken string) (
 		Name  string
 	}
 	var user userModel
-	if err := s.db.WithContext(ctx).Table("users").Select("id, email, name").Where("id = ?", storedToken.UserID).First(&user).Error; err != nil {
+	if err := s.db.WithContext(ctx).Table("users").Select("id, email, name").Where("id = ?", rotateResult.UserID).First(&user).Error; err != nil {
 		return nil, fmt.Errorf("failed to fetch user for token claims: %w", err)
 	}
 
-	accessToken, err := s.GenerateToken(storedToken.UserID, user.Email, user.Name)
+	accessToken, err := s.GenerateToken(rotateResult.UserID, user.Email, user.Name)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate access token: %w", err)
 	}
 
-	newRefreshToken, err := generateRandomToken()
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate new refresh token: %w", err)
-	}
-
-	newTokenHash := HashToken(newRefreshToken)
-	newDBToken := &RefreshToken{
-		UserID:      storedToken.UserID,
-		TokenHash:   newTokenHash,
-		TokenFamily: storedToken.TokenFamily,
-		ExpiresAt:   time.Now().Add(s.refreshTokenTTL),
-	}
-
-	if err := s.refreshTokenRepo.Create(ctx, newDBToken); err != nil {
-		return nil, fmt.Errorf("failed to store new refresh token: %w", err)
-	}
-
 	return &TokenPair{
 		AccessToken:  accessToken,
-		RefreshToken: newRefreshToken,
+		RefreshToken: rotateResult.NewRefreshToken,
 		TokenType:    "Bearer",
 		ExpiresIn:    int64(s.accessTokenTTL.Seconds()),
-		TokenFamily:  storedToken.TokenFamily,
+		TokenFamily:  rotateResult.TokenFamily,
 	}, nil
 }
 

@@ -152,7 +152,15 @@ func LoadConfig(configPath string) (*Config, error) {
 		}
 	}
 
-	cfg.Migrations.Directory = resolveMigrationsDirectory(cfg.Migrations.Directory, baseConfigFile)
+	// If migrations.directory is relative, resolve it against the project root
+	// so it still points to the right place when the binary runs from any CWD.
+	if !filepath.IsAbs(cfg.Migrations.Directory) && baseConfigFile != "" {
+		projectRoot := filepath.Dir(baseConfigFile)
+		if filepath.Base(projectRoot) == "configs" {
+			projectRoot = filepath.Dir(projectRoot)
+		}
+		cfg.Migrations.Directory = filepath.Join(projectRoot, cfg.Migrations.Directory)
+	}
 
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -226,100 +234,11 @@ func GetSkipPaths(env string) []string {
 	}
 }
 
-func resolveMigrationsDirectory(dir string, baseConfigFile string) string {
-	projectRoot := findProjectRoot(baseConfigFile)
-	return resolveRelativeDir(dir, projectRoot, "migrations")
-}
-
-func findProjectRoot(baseConfigFile string) string {
-	if baseConfigFile != "" {
-		root := filepath.Dir(baseConfigFile)
-		if filepath.Base(root) == "configs" {
-			root = filepath.Dir(root)
-		}
-		return root
-	}
-
-	if execPath, err := executablePath(); err == nil {
-		execDir := filepath.Dir(execPath)
-		candidates := []string{execDir, filepath.Dir(execDir)}
-		for _, c := range candidates {
-			if _, err := os.Stat(filepath.Join(c, "configs")); err == nil {
-				return c
-			}
-		}
-		return filepath.Dir(execDir)
-	}
-
-	return ""
-}
-
-func resolveRelativeDir(dir string, projectRoot string, fallbackName string) string {
-	if filepath.IsAbs(dir) {
-		return dir
-	}
-
-	if projectRoot != "" {
-		resolved := filepath.Join(projectRoot, dir)
-		if _, err := os.Stat(resolved); err == nil {
-			return resolved
-		}
-		return resolved
-	}
-
-	if execPath, err := executablePath(); err == nil {
-		execDir := filepath.Dir(execPath)
-		candidates := []string{
-			filepath.Join(execDir, dir),
-			filepath.Join(execDir, fallbackName),
-			filepath.Join(filepath.Dir(execDir), dir),
-			filepath.Join(filepath.Dir(execDir), fallbackName),
-		}
-		for _, c := range candidates {
-			if _, err := os.Stat(c); err == nil {
-				return c
-			}
-		}
-	}
-
-	if abs, err := filepath.Abs(dir); err == nil {
-		return abs
-	}
-	return dir
-}
-
-func EnsureMigrationsDir(cfg *Config) error {
-	if cfg.Migrations.Directory == "" {
-		return fmt.Errorf("migrations.directory is not configured")
-	}
-	info, err := os.Stat(cfg.Migrations.Directory)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("migrations directory not found: %s (set MIGRATIONS_DIRECTORY to an absolute path, or ensure configs/ and migrations/ are next to the binary)", cfg.Migrations.Directory)
-		}
-		return fmt.Errorf("migrations directory inaccessible: %s: %w", cfg.Migrations.Directory, err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("migrations path is not a directory: %s", cfg.Migrations.Directory)
-	}
-	return nil
-}
-
 func GetConfigPath() string {
 	paths := []string{
 		"configs/config.yaml",
 		"./configs/config.yaml",
 		"../configs/config.yaml",
-	}
-
-	if execPath, err := executablePath(); err == nil {
-		execDir := filepath.Dir(execPath)
-		paths = append(paths,
-			filepath.Join(execDir, "configs", "config.yaml"),
-			filepath.Join(execDir, "config.yaml"),
-			filepath.Join(filepath.Dir(execDir), "configs", "config.yaml"),
-			filepath.Join(filepath.Dir(execDir), "config.yaml"),
-		)
 	}
 
 	for _, path := range paths {

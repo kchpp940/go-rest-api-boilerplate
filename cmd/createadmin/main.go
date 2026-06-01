@@ -5,7 +5,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"log/slog"
+	"log"
 	"os"
 	"regexp"
 	"strings"
@@ -91,15 +91,7 @@ func main() {
 
 	cfg, err := config.LoadConfig("")
 	if err != nil {
-		slog.Error("Failed to load configuration", "error", err)
-		os.Exit(1)
-	}
-
-	slog.Info("Resolved paths", "environment", cfg.App.Environment, "database_host", cfg.Database.Host)
-
-	if err := cfg.Validate(); err != nil {
-		slog.Error("Configuration validation failed", "error", err)
-		os.Exit(1)
+		log.Fatalf("Failed to load config: %v", err)
 	}
 
 	dsn := fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
@@ -108,8 +100,7 @@ func main() {
 
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
-		slog.Error("Failed to connect to database", "error", err)
-		os.Exit(1)
+		log.Fatalf("Failed to connect to database: %v", err)
 	}
 
 	repo := user.NewRepository(db)
@@ -126,8 +117,7 @@ func main() {
 
 func promoteExistingUser(ctx context.Context, service user.Service, userID uint) {
 	if err := promoteUserToAdmin(ctx, service, userID); err != nil {
-		slog.Error("Operation failed", "error", err)
-		os.Exit(1)
+		log.Fatalf("Error: %v", err)
 	}
 }
 
@@ -139,8 +129,7 @@ func createNewAdmin(ctx context.Context, service user.Service) {
 	email = strings.TrimSpace(email)
 
 	if err := validateEmail(email); err != nil {
-		slog.Error("Invalid email", "error", err)
-		os.Exit(1)
+		log.Fatalf("Invalid email: %v", err)
 	}
 
 	fmt.Print("Enter admin name: ")
@@ -148,8 +137,7 @@ func createNewAdmin(ctx context.Context, service user.Service) {
 	name = strings.TrimSpace(name)
 
 	if err := validateName(name); err != nil {
-		slog.Error("Invalid name", "error", err)
-		os.Exit(1)
+		log.Fatalf("Invalid name: %v", err)
 	}
 
 	fmt.Println("\nPassword requirements:")
@@ -162,20 +150,17 @@ func createNewAdmin(ctx context.Context, service user.Service) {
 
 	password := readPassword("Enter admin password: ")
 	if err := validatePassword(password); err != nil {
-		slog.Error("Invalid password", "error", err)
-		os.Exit(1)
+		log.Fatalf("Invalid password: %v", err)
 	}
 
 	confirmPassword := readPassword("Confirm password: ")
 	if err := checkPasswordsMatch(password, confirmPassword); err != nil {
-		slog.Error("Password mismatch", "error", err)
-		os.Exit(1)
+		log.Fatalf("Password mismatch: %v", err)
 	}
 
 	newUser, err := registerAndPromoteUser(ctx, service, email, password, name)
 	if err != nil {
-		slog.Error("Operation failed", "error", err)
-		os.Exit(1)
+		log.Fatalf("Error: %v", err)
 	}
 
 	fmt.Printf("\nAdmin user created successfully:\n")
@@ -195,8 +180,7 @@ func readPassword(prompt string) string {
 		reader := bufio.NewReader(os.Stdin)
 		password, err := reader.ReadString('\n')
 		if err != nil {
-			slog.Error("Failed to read password", "error", err)
-			os.Exit(1)
+			log.Fatalf("Failed to read password: %v", err)
 		}
 		return strings.TrimSpace(password)
 	}
@@ -205,8 +189,7 @@ func readPassword(prompt string) string {
 	bytePassword, err := term.ReadPassword(fd)
 	fmt.Println() // Print newline after password input
 	if err != nil {
-		slog.Error("Failed to read password", "error", err)
-		os.Exit(1)
+		log.Fatalf("Failed to read password: %v", err)
 	}
 	return strings.TrimSpace(string(bytePassword))
 }

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -53,6 +54,10 @@ func (testUserRole) TableName() string {
 func setupServiceTest(t *testing.T) (*service, *gorm.DB) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	require.NoError(t, err)
+
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	sqlDB.SetMaxOpenConns(1)
 
 	err = db.AutoMigrate(&RefreshToken{}, &testUser{}, &testRole{}, &testUserRole{})
 	require.NoError(t, err)
@@ -157,6 +162,87 @@ func TestService_RefreshAccessToken_ReuseDetection(t *testing.T) {
 	for _, token := range tokens {
 		assert.NotNil(t, token.RevokedAt, "All tokens in family should be revoked")
 	}
+}
+
+func TestService_RefreshAccessToken_ConcurrentReuseDetection(t *testing.T) {
+	svc, db := setupServiceTest(t)
+	ctx := context.Background()
+
+	originalPair, err := svc.GenerateTokenPair(ctx, 1, "test@example.com", "Test User")
+	require.NoError(t, err)
+
+	var storedToken RefreshToken
+	err = db.Where("token_hash = ?", HashToken(originalPair.RefreshToken)).First(&storedToken).Error
+	require.NoError(t, err)
+
+	now := time.Now()
+	result := db.Model(&RefreshToken{}).
+		Where("id = ?", storedToken.ID).
+		Where("used_at IS NULL").
+		Update("used_at", now)
+	require.NoError(t, result.Error)
+	require.Equal(t, int64(1), result.RowsAffected)
+
+	_, err = svc.RefreshAccessToken(ctx, originalPair.RefreshToken)
+	assert.ErrorIs(t, err, ErrTokenReuse)
+
+	var tokens []RefreshToken
+	err = db.Where("token_family = ?", originalPair.TokenFamily).Find(&tokens).Error
+	require.NoError(t, err)
+	for _, token := range tokens {
+		assert.NotNil(t, token.RevokedAt, "All tokens in family should be revoked on concurrent reuse")
+	}
+}
+
+func TestService_RefreshAccessToken_ConcurrentRotation(t *testing.T) {
+	svc, db := setupServiceTest(t)
+	ctx := context.Background()
+
+	originalPair, err := svc.GenerateTokenPair(ctx, 1, "test@example.com", "Test User")
+	require.NoError(t, err)
+
+	errCh := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			_, err := svc.RefreshAccessToken(ctx, originalPair.RefreshToken)
+			errCh <- err
+		}()
+	}
+
+	var successes, reuses int
+	for i := 0; i < 2; i++ {
+		err := <-errCh
+		if err == nil {
+			successes++
+		} else if errors.Is(err, ErrTokenReuse) {
+			reuses++
+		} else {
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+
+	assert.Equal(t, 1, successes, "Exactly one rotation should succeed")
+	assert.Equal(t, 1, reuses, "Exactly one rotation should detect reuse")
+
+	var tokens []RefreshToken
+	err = db.Where("token_family = ?", originalPair.TokenFamily).Find(&tokens).Error
+	require.NoError(t, err)
+
+	usedCount := 0
+	for _, token := range tokens {
+		if token.UsedAt != nil {
+			usedCount++
+		}
+	}
+	assert.Equal(t, 1, usedCount, "Exactly one token should be marked as used (the original)")
+
+	var unrevokedCount int
+	for _, token := range tokens {
+		if token.RevokedAt == nil {
+			unrevokedCount++
+		}
+	}
+	assert.LessOrEqual(t, unrevokedCount, 1, "At most one unrevoked token should exist in family")
 }
 
 func TestService_RefreshAccessToken_InvalidToken(t *testing.T) {
