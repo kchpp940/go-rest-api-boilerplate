@@ -386,22 +386,12 @@ func (h *Handler) GetMe(c *gin.Context) {
 // @Router /api/v1/admin/users [get]
 func (h *Handler) ListUsers(c *gin.Context) {
 	pagination := middleware.ParsePaginationParams(c)
-	filters, err := ParseUserFilters(c)
-	if err != nil {
-		var ve *FilterValidationError
-		if errors.As(err, &ve) {
-			_ = c.Error(apiErrors.BadRequest(ve.Error()))
-			return
-		}
-		_ = c.Error(apiErrors.BadRequest(err.Error()))
-		return
-	}
+	filters := ParseUserFilters(c)
 
 	users, total, err := h.userService.ListUsers(c.Request.Context(), filters, pagination.Page, pagination.PerPage)
 	if err != nil {
-		var ve *FilterValidationError
-		if errors.As(err, &ve) {
-			_ = c.Error(apiErrors.BadRequest(ve.Error()))
+		if errors.Is(err, ErrInvalidRole) {
+			_ = c.Error(apiErrors.BadRequest("Invalid role filter"))
 			return
 		}
 		_ = c.Error(apiErrors.InternalServerError(err))

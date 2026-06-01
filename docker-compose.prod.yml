@@ -1,4 +1,8 @@
 # Production docker-compose
+x-app-env: &app-env
+  APP_ENVIRONMENT: production
+  DOCKER_ENV: "true"
+
 services:
   db:
     image: postgres:15-alpine
@@ -22,20 +26,62 @@ services:
       start_period: ${HEALTH_CHECK_START_PERIOD:-30s}
     restart: always
 
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: ${APP_CONTAINER_NAME_PROD:-go_api_migrate_prod}
+    entrypoint: ["./migrate"]
+    command: ["up"]
+    environment:
+      <<: *app-env
+    env_file:
+      - .env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - go_api_network
+    restart: "no"
+
+  createadmin:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: ${APP_CONTAINER_NAME_PROD:-go_api_createadmin_prod}
+    entrypoint: ["./createadmin"]
+    command: []
+    environment:
+      <<: *app-env
+    env_file:
+      - .env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - go_api_network
+    stdin_open: true
+    tty: true
+    restart: "no"
+
   app:
     build:
       context: .
       dockerfile: Dockerfile
       target: production  # Use production stage
     container_name: ${APP_CONTAINER_NAME_PROD:-go_api_app_prod}
+    environment:
+      <<: *app-env
     env_file:
       - .env
     ports:
       - "${SERVER_PORT:-8080}:${SERVER_PORT:-8080}"
     # No volumes in production - code is baked into the image
     depends_on:
-      db:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     networks:
       - go_api_network
     healthcheck:
@@ -43,6 +89,7 @@ services:
       interval: ${HEALTH_CHECK_INTERVAL:-10s}
       timeout: ${HEALTH_CHECK_TIMEOUT:-5s}
       retries: ${HEALTH_CHECK_RETRIES:-5}
+      start_period: ${HEALTH_CHECK_START_PERIOD:-30s}
     restart: always
 
 networks:

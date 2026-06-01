@@ -1136,54 +1136,6 @@ func TestHandler_ListUsers(t *testing.T) {
 			},
 		},
 		{
-			name:        "invalid role filter via query param",
-			queryParams: "?role=owner",
-			setupMocks: func(ms *MockService) {
-			},
-			expectedStatus: http.StatusBadRequest,
-			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
-				var response map[string]interface{}
-				err := json.Unmarshal(w.Body.Bytes(), &response)
-				assert.NoError(t, err)
-				assert.Equal(t, false, response["success"])
-				errorInfo, ok := response["error"].(map[string]interface{})
-				assert.True(t, ok, "error should be a map")
-				assert.Contains(t, errorInfo["message"], "invalid role 'owner'")
-			},
-		},
-		{
-			name:        "invalid sort field via query param",
-			queryParams: "?sort=nonexistent",
-			setupMocks: func(ms *MockService) {
-			},
-			expectedStatus: http.StatusBadRequest,
-			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
-				var response map[string]interface{}
-				err := json.Unmarshal(w.Body.Bytes(), &response)
-				assert.NoError(t, err)
-				assert.Equal(t, false, response["success"])
-				errorInfo, ok := response["error"].(map[string]interface{})
-				assert.True(t, ok, "error should be a map")
-				assert.Contains(t, errorInfo["message"], "invalid sort 'nonexistent'")
-			},
-		},
-		{
-			name:        "invalid order via query param",
-			queryParams: "?order=random",
-			setupMocks: func(ms *MockService) {
-			},
-			expectedStatus: http.StatusBadRequest,
-			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {
-				var response map[string]interface{}
-				err := json.Unmarshal(w.Body.Bytes(), &response)
-				assert.NoError(t, err)
-				assert.Equal(t, false, response["success"])
-				errorInfo, ok := response["error"].(map[string]interface{})
-				assert.True(t, ok, "error should be a map")
-				assert.Contains(t, errorInfo["message"], "invalid order 'random'")
-			},
-		},
-		{
 			name:        "service error",
 			queryParams: "",
 			setupMocks: func(ms *MockService) {
@@ -1194,10 +1146,10 @@ func TestHandler_ListUsers(t *testing.T) {
 			},
 		},
 		{
-			name:        "service returns validation error",
+			name:        "invalid role filter",
 			queryParams: "",
 			setupMocks: func(ms *MockService) {
-				ms.On("ListUsers", mock.Anything, mock.Anything, 1, 20).Return(nil, int64(0), NewFilterValidationError("role", "owner"))
+				ms.On("ListUsers", mock.Anything, mock.Anything, 1, 20).Return(nil, int64(0), ErrInvalidRole)
 			},
 			expectedStatus: http.StatusBadRequest,
 			checkResponse: func(t *testing.T, w *httptest.ResponseRecorder) {

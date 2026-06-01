@@ -1,39 +1,13 @@
 package user
 
 import (
-	"fmt"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 )
 
-var (
-	validRoles      = []string{RoleUser, RoleAdmin}
-	validSortFields = []string{"name", "email", "created_at", "updated_at"}
-	validOrders     = []string{"asc", "desc"}
-)
-
-var (
-	validRoleMap      = sliceToMap(validRoles)
-	validSortFieldMap = sliceToMap(validSortFields)
-	validOrderMap     = sliceToMap(validOrders)
-)
-
-func sliceToMap(slice []string) map[string]bool {
-	m := make(map[string]bool, len(slice))
-	for _, v := range slice {
-		m[v] = true
-	}
-	return m
-}
-
-func copySlice(src []string) []string {
-	dst := make([]string, len(src))
-	copy(dst, src)
-	return dst
-}
-
+// UserFilterParams represents filtering parameters for user list
 type UserFilterParams struct {
 	Role   string
 	Search string
@@ -41,88 +15,44 @@ type UserFilterParams struct {
 	Order  string
 }
 
-type FilterValidationError struct {
-	field        string
-	invalidValue string
-	validOptions []string
-}
-
-func NewFilterValidationError(field, invalidValue string) *FilterValidationError {
-	var opts []string
-	switch field {
-	case "role":
-		opts = copySlice(validRoles)
-	case "sort":
-		opts = copySlice(validSortFields)
-	case "order":
-		opts = copySlice(validOrders)
-	default:
-		opts = []string{}
-	}
-	return &FilterValidationError{
-		field:        field,
-		invalidValue: invalidValue,
-		validOptions: opts,
-	}
-}
-
-func (e *FilterValidationError) Error() string {
-	return fmt.Sprintf("invalid %s '%s', must be one of: %s",
-		e.field, e.invalidValue, strings.Join(e.validOptions, ", "))
-}
-
-func (e *FilterValidationError) Field() string {
-	return e.field
-}
-
-func (e *FilterValidationError) InvalidValue() string {
-	return e.invalidValue
-}
-
-func (e *FilterValidationError) ValidOptions() []string {
-	return copySlice(e.validOptions)
-}
-
-func ValidateUserFilters(params UserFilterParams) error {
-	if params.Role != "" && !validRoleMap[params.Role] {
-		return NewFilterValidationError("role", params.Role)
-	}
-
-	if !validSortFieldMap[params.Sort] {
-		return NewFilterValidationError("sort", params.Sort)
-	}
-
-	if !validOrderMap[params.Order] {
-		return NewFilterValidationError("order", params.Order)
-	}
-
-	return nil
-}
-
-func ParseUserFilters(c *gin.Context) (UserFilterParams, error) {
+// ParseUserFilters parses and validates user filter parameters from request
+func ParseUserFilters(c *gin.Context) UserFilterParams {
 	role := c.Query("role")
+	if role != "" && role != RoleUser && role != RoleAdmin {
+		role = ""
+	}
 
+	// Sanitize search parameter: limit length and strip dangerous characters
 	search := c.Query("search")
 	if search != "" {
+		// Limit search length to prevent DoS
 		if utf8.RuneCountInString(search) > 100 {
 			search = string([]rune(search)[:100])
 		}
+		// Trim whitespace
 		search = strings.TrimSpace(search)
 	}
 
 	sort := c.DefaultQuery("sort", "created_at")
-	order := c.DefaultQuery("order", "desc")
+	validSorts := map[string]bool{
+		"name":       true,
+		"email":      true,
+		"created_at": true,
+		"updated_at": true,
+	}
+	if !validSorts[sort] {
+		sort = "created_at"
+	}
 
-	params := UserFilterParams{
+	order := c.DefaultQuery("order", "desc")
+	if order != "asc" && order != "desc" {
+		order = "desc"
+	}
+
+	return UserFilterParams{
 		Role:   role,
 		Search: search,
 		Sort:   sort,
 		Order:  order,
 	}
-
-	if err := ValidateUserFilters(params); err != nil {
-		return UserFilterParams{}, err
-	}
-
-	return params, nil
 }

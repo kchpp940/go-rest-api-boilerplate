@@ -55,22 +55,32 @@ RUN go mod download
 # Copy source code
 COPY . .
 
-# Build the application
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -ldflags="-w -s" -o main ./cmd/server
+# Build the application binaries
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -ldflags="-w -s" -o server ./cmd/server
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -ldflags="-w -s" -o migrate ./cmd/migrate
+RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -ldflags="-w -s" -o createadmin ./cmd/createadmin
 
 # Production final stage
 FROM alpine:latest AS production
 
-# Install ca-certificates for HTTPS requests
-RUN apk --no-cache add ca-certificates
+# Install ca-certificates for HTTPS requests and curl for health checks
+RUN apk --no-cache add ca-certificates curl
 
-WORKDIR /root/
+WORKDIR /app
 
-# Copy the binary from builder
-COPY --from=builder /app/main .
+# Copy the binaries from builder
+COPY --from=builder /app/server .
+COPY --from=builder /app/migrate .
+COPY --from=builder /app/createadmin .
+
+# Copy configuration files
+COPY --from=builder /app/configs ./configs
+
+# Copy migration files
+COPY --from=builder /app/migrations ./migrations
 
 # Expose port
 EXPOSE 8080
 
-# Run the application
-CMD ["./main"]
+# Run the server by default; use `docker run <image> ./migrate up` or `docker run -it <image> ./createadmin` for other commands
+CMD ["./server"]

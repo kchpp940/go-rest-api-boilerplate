@@ -509,35 +509,7 @@ func TestService_ListUsers(t *testing.T) {
 			setupMocks:    func(m *MockRepository) {},
 			expectedUsers: nil,
 			expectedTotal: 0,
-			expectedErr:   NewFilterValidationError("role", "invalid_role"),
-		},
-		{
-			name: "invalid sort returns error",
-			filters: UserFilterParams{
-				Role:  "",
-				Sort:  "invalid_field",
-				Order: "desc",
-			},
-			page:          1,
-			perPage:       20,
-			setupMocks:    func(m *MockRepository) {},
-			expectedUsers: nil,
-			expectedTotal: 0,
-			expectedErr:   NewFilterValidationError("sort", "invalid_field"),
-		},
-		{
-			name: "invalid order returns error",
-			filters: UserFilterParams{
-				Role:  "",
-				Sort:  "created_at",
-				Order: "invalid",
-			},
-			page:          1,
-			perPage:       20,
-			setupMocks:    func(m *MockRepository) {},
-			expectedUsers: nil,
-			expectedTotal: 0,
-			expectedErr:   NewFilterValidationError("order", "invalid"),
+			expectedErr:   ErrInvalidRole,
 		},
 		{
 			name: "repository error",
@@ -583,12 +555,8 @@ func TestService_ListUsers(t *testing.T) {
 
 			if tt.expectedErr != nil {
 				assert.Error(t, err)
-				var expectedVE *FilterValidationError
-				var actualVE *FilterValidationError
-				if errors.As(tt.expectedErr, &expectedVE) && errors.As(err, &actualVE) {
-					assert.Equal(t, expectedVE.Field(), actualVE.Field())
-					assert.Equal(t, expectedVE.InvalidValue(), actualVE.InvalidValue())
-					assert.Equal(t, expectedVE.ValidOptions(), actualVE.ValidOptions())
+				if tt.expectedErr == ErrInvalidRole {
+					assert.Equal(t, ErrInvalidRole, err)
 				}
 			} else {
 				assert.NoError(t, err)

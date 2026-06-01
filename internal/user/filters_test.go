@@ -15,11 +15,9 @@ func TestParseUserFilters(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	tests := []struct {
-		name        string
-		query       string
-		expected    UserFilterParams
-		expectError bool
-		errorField  string
+		name     string
+		query    string
+		expected UserFilterParams
 	}{
 		{
 			name:  "default values",
@@ -52,10 +50,14 @@ func TestParseUserFilters(t *testing.T) {
 			},
 		},
 		{
-			name:        "invalid role returns error",
-			query:       "role=superadmin",
-			expectError: true,
-			errorField:  "role",
+			name:  "invalid role filtered out",
+			query: "role=superadmin",
+			expected: UserFilterParams{
+				Role:   "",
+				Search: "",
+				Sort:   "created_at",
+				Order:  "desc",
+			},
 		},
 		{
 			name:  "search parameter",
@@ -128,10 +130,14 @@ func TestParseUserFilters(t *testing.T) {
 			},
 		},
 		{
-			name:        "invalid sort returns error",
-			query:       "sort=invalid_column",
-			expectError: true,
-			errorField:  "sort",
+			name:  "invalid sort defaults to created_at",
+			query: "sort=invalid_column",
+			expected: UserFilterParams{
+				Role:   "",
+				Search: "",
+				Sort:   "created_at",
+				Order:  "desc",
+			},
 		},
 		{
 			name:  "valid order asc",
@@ -154,10 +160,14 @@ func TestParseUserFilters(t *testing.T) {
 			},
 		},
 		{
-			name:        "invalid order returns error",
-			query:       "order=random",
-			expectError: true,
-			errorField:  "order",
+			name:  "invalid order defaults to desc",
+			query: "order=random",
+			expected: UserFilterParams{
+				Role:   "",
+				Search: "",
+				Sort:   "created_at",
+				Order:  "desc",
+			},
 		},
 		{
 			name:  "all valid parameters",
@@ -170,16 +180,14 @@ func TestParseUserFilters(t *testing.T) {
 			},
 		},
 		{
-			name:        "invalid role in mixed parameters returns error",
-			query:       "role=invalid&search=test&sort=email&order=asc",
-			expectError: true,
-			errorField:  "role",
-		},
-		{
-			name:        "invalid sort in mixed parameters returns error",
-			query:       "role=admin&search=test&sort=invalid&order=asc",
-			expectError: true,
-			errorField:  "sort",
+			name:  "mixed valid and invalid parameters",
+			query: "role=invalid&search=test&sort=invalid&order=invalid",
+			expected: UserFilterParams{
+				Role:   "",
+				Search: "test",
+				Sort:   "created_at",
+				Order:  "desc",
+			},
 		},
 		{
 			name:  "empty search after whitespace trim",
@@ -211,12 +219,6 @@ func TestParseUserFilters(t *testing.T) {
 				Order:  "desc",
 			},
 		},
-		{
-			name:        "role=owner returns error",
-			query:       "role=owner",
-			expectError: true,
-			errorField:  "role",
-		},
 	}
 
 	for _, tt := range tests {
@@ -225,20 +227,12 @@ func TestParseUserFilters(t *testing.T) {
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest(http.MethodGet, "/?"+tt.query, nil)
 
-			result, err := ParseUserFilters(c)
+			result := ParseUserFilters(c)
 
-			if tt.expectError {
-				assert.Error(t, err)
-				var ve *FilterValidationError
-				assert.ErrorAs(t, err, &ve)
-				assert.Equal(t, tt.errorField, ve.Field())
-			} else {
-				assert.NoError(t, err)
-				assert.Equal(t, tt.expected.Role, result.Role)
-				assert.Equal(t, tt.expected.Search, result.Search)
-				assert.Equal(t, tt.expected.Sort, result.Sort)
-				assert.Equal(t, tt.expected.Order, result.Order)
-			}
+			assert.Equal(t, tt.expected.Role, result.Role)
+			assert.Equal(t, tt.expected.Search, result.Search)
+			assert.Equal(t, tt.expected.Sort, result.Sort)
+			assert.Equal(t, tt.expected.Order, result.Order)
 		})
 	}
 }
